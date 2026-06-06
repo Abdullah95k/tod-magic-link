@@ -1,13 +1,13 @@
 /**
- * TOD x 1001 — log in to TOD on the WEB via 1001 SSO, then open the TOD app.
- * Zero deps, Node 18+, no secret.
+ * TOD x 1001 — log in to TOD via 1001 SSO. Zero deps, Node 18+, no secret.
  *
- * Step 1 "Log in to TOD": TOD Azure B2C authorize (domain_hint=1001.tv) with the WEB
- *   redirect_uri https://www.tod.tv/auth/sign-in -> SSO completes in the browser and lands
- *   you on TOD web signed in (this also establishes the 1001 OIDC session).
- * Step 2 "Open TOD app": same authorize but redirect_uri https://www.tod.tv/b2c-redirect
- *   (the TOD app's universal link). With the session from step 1 it should be silent and
- *   open the TOD app signed in.
+ * IMPORTANT: the buttons are PLAIN <a href> links (native navigation), NOT JavaScript
+ * window.location. On iOS, JS navigation lets 1001's universal link grab the redirect into
+ * the 1001 app; a real link tap (like typing the URL) keeps it in the browser. The href is
+ * refreshed with a new nonce/state on pointer-down, just before the native navigation.
+ *
+ * Step 1 "Log in to TOD"  -> redirect_uri https://www.tod.tv/auth/sign-in  (TOD web)
+ * Step 2 "Open TOD app"   -> redirect_uri https://www.tod.tv/b2c-redirect  (TOD app)
  */
 const http = require("http");
 const PORT = process.env.PORT || 3000;
@@ -35,17 +35,16 @@ const PAGE = `<!doctype html>
     <div class="sub">Sign in to TOD using your 1001 account</div>
 
     <span class="step">Step 1 - Log in to TOD (web)</span>
-    <a class="btn primary" id="webBtn" href="#" onclick="go('web')">Log in to TOD</a>
-    <div class="note">Does the 1001 SSO in the browser and lands you on TOD signed in. Once you're in, come back here.</div>
+    <a class="btn primary" id="webBtn" href="#">Log in to TOD</a>
+    <div class="note">Does the 1001 SSO in the browser and lands you on TOD signed in. Then come back here.</div>
 
     <hr/>
 
     <span class="step">Step 2 - Open the TOD app</span>
-    <a class="btn ghost" id="appBtn" href="#" onclick="go('app')">Open TOD app</a>
+    <a class="btn ghost" id="appBtn" href="#">Open TOD app</a>
     <div class="note">Opens the TOD app signed in (re-uses the session from Step 1).</div>
   </div>
 <script>
-  // TOD Azure B2C authorize (verified). domain_hint=1001.tv -> straight to 1001.
   function rnd(){return crypto.randomUUID().replace(/-/g,"").slice(0,22)}
   function url(target){
     const redirect = target==="app" ? "https://www.tod.tv/b2c-redirect" : "https://www.tod.tv/auth/sign-in";
@@ -63,10 +62,17 @@ const PAGE = `<!doctype html>
     });
     return "https://my2.tod.tv/d8afef6e-b6f7-42c8-8de0-b32127672088/oauth2/v2.0/authorize?"+p.toString();
   }
-  function go(target){ window.location.href = url(target); }
-  // keep hrefs live for long-press/preview
-  document.getElementById("webBtn").href = url("web");
-  document.getElementById("appBtn").href = url("app");
+  // Set hrefs as REAL links (no window.location). Refresh nonce/state right before the tap.
+  function wire(id, target){
+    const el=document.getElementById(id);
+    el.href=url(target);
+    const refresh=()=>{ el.href=url(target); };
+    el.addEventListener("pointerdown", refresh);
+    el.addEventListener("touchstart", refresh, {passive:true});
+    el.addEventListener("mousedown", refresh);
+  }
+  wire("webBtn","web");
+  wire("appBtn","app");
 </script></body></html>`;
 
 http.createServer((req, res) => {
