@@ -1,10 +1,11 @@
 /**
  * TOD x 1001 — log in to TOD via 1001 SSO. Zero deps, Node 18+, no secret.
  *
- * IMPORTANT: the buttons are PLAIN <a href> links (native navigation), NOT JavaScript
- * window.location. On iOS, JS navigation lets 1001's universal link grab the redirect into
- * the 1001 app; a real link tap (like typing the URL) keeps it in the browser. The href is
- * refreshed with a new nonce/state on pointer-down, just before the native navigation.
+ * iOS universal-link note: a link tap / immediate window.location lets 1001's universal
+ * link open the 1001 APP at the /en/login hop. Typing the URL in the address bar does NOT
+ * (iOS suppresses universal links for address-bar loads). To mimic that, we navigate via a
+ * DEFERRED window.location (setTimeout, detached from the tap gesture), which suppresses the
+ * universal link so the flow stays in the browser.
  *
  * Step 1 "Log in to TOD"  -> redirect_uri https://www.tod.tv/auth/sign-in  (TOD web)
  * Step 2 "Open TOD app"   -> redirect_uri https://www.tod.tv/b2c-redirect  (TOD app)
@@ -35,13 +36,13 @@ const PAGE = `<!doctype html>
     <div class="sub">Sign in to TOD using your 1001 account</div>
 
     <span class="step">Step 1 - Log in to TOD (web)</span>
-    <a class="btn primary" id="webBtn" href="#">Log in to TOD</a>
+    <a class="btn primary" id="webBtn" href="#" onclick="return go(event,'web')">Log in to TOD</a>
     <div class="note">Does the 1001 SSO in the browser and lands you on TOD signed in. Then come back here.</div>
 
     <hr/>
 
     <span class="step">Step 2 - Open the TOD app</span>
-    <a class="btn ghost" id="appBtn" href="#">Open TOD app</a>
+    <a class="btn ghost" id="appBtn" href="#" onclick="return go(event,'app')">Open TOD app</a>
     <div class="note">Opens the TOD app signed in (re-uses the session from Step 1).</div>
   </div>
 <script>
@@ -62,17 +63,14 @@ const PAGE = `<!doctype html>
     });
     return "https://my2.tod.tv/d8afef6e-b6f7-42c8-8de0-b32127672088/oauth2/v2.0/authorize?"+p.toString();
   }
-  // Set hrefs as REAL links (no window.location). Refresh nonce/state right before the tap.
-  function wire(id, target){
-    const el=document.getElementById(id);
-    el.href=url(target);
-    const refresh=()=>{ el.href=url(target); };
-    el.addEventListener("pointerdown", refresh);
-    el.addEventListener("touchstart", refresh, {passive:true});
-    el.addEventListener("mousedown", refresh);
+  // Deferred navigation: detaching from the tap gesture suppresses iOS universal links,
+  // so the 1001 step renders in the browser instead of opening the 1001 app.
+  function go(ev, target){
+    if(ev) ev.preventDefault();
+    const u=url(target);
+    setTimeout(function(){ window.location.assign(u); }, 80);
+    return false;
   }
-  wire("webBtn","web");
-  wire("appBtn","app");
 </script></body></html>`;
 
 http.createServer((req, res) => {
