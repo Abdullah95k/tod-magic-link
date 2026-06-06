@@ -1,11 +1,13 @@
 /**
- * TOD x 1001 — sign in to TOD (app) via 1001 SSO.  Zero deps, Node 18+, no secret.
+ * TOD x 1001 — log in to TOD on the WEB via 1001 SSO, then open the TOD app.
+ * Zero deps, Node 18+, no secret.
  *
- * Why two steps: on mobile, TOD's SSO federates to 1001's /en/login, which 1001's
- * universal-link config sends into the 1001 APP (their AASA excludes /login but not
- * /en/login). To get a usable 1001 *web* session we send the user to 1001.tv/login
- * (the excluded path -> stays in browser) for a one-time phone login. After that, the
- * TOD SSO completes silently and the callback (www.tod.tv/b2c-redirect) opens the TOD app.
+ * Step 1 "Log in to TOD": TOD Azure B2C authorize (domain_hint=1001.tv) with the WEB
+ *   redirect_uri https://www.tod.tv/auth/sign-in -> SSO completes in the browser and lands
+ *   you on TOD web signed in (this also establishes the 1001 OIDC session).
+ * Step 2 "Open TOD app": same authorize but redirect_uri https://www.tod.tv/b2c-redirect
+ *   (the TOD app's universal link). With the session from step 1 it should be silent and
+ *   open the TOD app signed in.
  */
 const http = require("http");
 const PORT = process.env.PORT || 3000;
@@ -25,7 +27,6 @@ const PAGE = `<!doctype html>
   .btn{display:block;width:100%;text-align:center;text-decoration:none;padding:15px;border-radius:12px;font-size:16px;font-weight:700;border:0;cursor:pointer;margin-top:6px}
   .primary{background:var(--gold);color:#1a1300}
   .ghost{background:transparent;color:#cfcfe0;border:1px solid #2c2c38}
-  .link{display:block;text-align:center;color:var(--muted);font-size:13px;margin-top:16px;text-decoration:none}
   .note{font-size:12px;color:var(--muted);line-height:1.55;margin-top:10px}
   hr{border:0;border-top:1px solid #20202a;margin:20px 0}
 </style></head><body>
@@ -33,22 +34,21 @@ const PAGE = `<!doctype html>
     <h1>TOD <span style="color:var(--muted)">x</span> <b>1001</b></h1>
     <div class="sub">Sign in to TOD using your 1001 account</div>
 
-    <span class="step">Step 1 - Sign in to 1001 (in the browser)</span>
-    <a class="btn ghost" href="https://1001.tv/login" target="_blank" rel="noopener">Sign in to 1001</a>
-    <div class="note">Opens 1001's web login. Enter your number, verify the code, then come back to this tab.</div>
+    <span class="step">Step 1 - Log in to TOD (web)</span>
+    <a class="btn primary" id="webBtn" href="#" onclick="go('web')">Log in to TOD</a>
+    <div class="note">Does the 1001 SSO in the browser and lands you on TOD signed in. Once you're in, come back here.</div>
 
     <hr/>
 
-    <span class="step">Step 2 - Open TOD</span>
-    <a class="btn primary" id="todBtn" href="#" onclick="freshTod(this)">Log in to TOD &rarr;</a>
-    <div class="note">Lands you in the <b>TOD app</b> signed in. (No TOD app? <a id="webLink" style="color:var(--muted)" href="#" onclick="goWeb();return false;">use the website</a>.)</div>
+    <span class="step">Step 2 - Open the TOD app</span>
+    <a class="btn ghost" id="appBtn" href="#" onclick="go('app')">Open TOD app</a>
+    <div class="note">Opens the TOD app signed in (re-uses the session from Step 1).</div>
   </div>
 <script>
   // TOD Azure B2C authorize (verified). domain_hint=1001.tv -> straight to 1001.
-  // App callback: www.tod.tv/b2c-redirect (universal link -> TOD app). Web: www.tod.tv/auth/sign-in.
   function rnd(){return crypto.randomUUID().replace(/-/g,"").slice(0,22)}
   function url(target){
-    const redirect = target==="web" ? "https://www.tod.tv/auth/sign-in" : "https://www.tod.tv/b2c-redirect";
+    const redirect = target==="app" ? "https://www.tod.tv/b2c-redirect" : "https://www.tod.tv/auth/sign-in";
     const p=new URLSearchParams({
       client_id:"1c1e4761-b9d4-4cfa-a4e4-5063e6d501a7",
       p:"B2C_1A_SIGNUP_SIGNIN_ONBOARDING",
@@ -59,13 +59,14 @@ const PAGE = `<!doctype html>
       redirect_uri:redirect,
       scope:"openid profile offline_access",
       response_type:"code id_token", response_mode:"query",
-      nonce:rnd(), state:rnd(), uiw:"true", domain_hint:"1001.tv"
+      nonce:rnd(), state:rnd(), ui_locales:"en", uiw:"true", domain_hint:"1001.tv"
     });
     return "https://my2.tod.tv/d8afef6e-b6f7-42c8-8de0-b32127672088/oauth2/v2.0/authorize?"+p.toString();
   }
-  function freshTod(el){ const u=url("app"); document.getElementById("todBtn").href=u; if(el) el.href=u; }
-  function goWeb(){ window.location.href = url("web"); }
-  freshTod();
+  function go(target){ window.location.href = url(target); }
+  // keep hrefs live for long-press/preview
+  document.getElementById("webBtn").href = url("web");
+  document.getElementById("appBtn").href = url("app");
 </script></body></html>`;
 
 http.createServer((req, res) => {
